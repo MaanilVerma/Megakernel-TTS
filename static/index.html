@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Megakernel-TTS · voice demo (WS)</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui; margin:0; background:#0b0c10; color:#e6e6e6; min-height:100vh; display:flex; align-items:center; justify-content:center; }
+  main { max-width: 640px; width: 100%; padding: 32px; }
+  h1 { font-size: 22px; margin: 0 0 4px; font-weight: 600; }
+  p.sub { color: #8a8d93; margin: 0 0 32px; }
+  button { width: 100%; padding: 14px 18px; margin-top: 12px; border: 1px solid #2a2d33; border-radius: 8px; background: #161820; color: inherit; font: inherit; cursor: pointer; transition: background .15s; }
+  button:hover:not(:disabled) { background: #1d2028; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.primary { background: #2a6df4; border-color: #2a6df4; }
+  button.primary:hover:not(:disabled) { background: #1e5cd8; }
+  .status { margin-top: 24px; padding: 10px 14px; background: #11131a; border: 1px solid #21242c; border-radius: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #8a8d93; min-height: 1.5em; }
+  .log { margin-top: 12px; padding: 10px 14px; background: #11131a; border: 1px solid #21242c; border-radius: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #6e747e; max-height: 240px; overflow-y: auto; }
+  .log .user { color: #4ea1ff; }
+  .log .bot { color: #6fcf97; }
+  .log .err { color: #ff6b6b; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Megakernel TTS · voice agent</h1>
+  <p class="sub">Qwen3-TTS streaming + Qwen3-0.6B via CUDA megakernel · WebSocket transport</p>
+
+  <button id="connect" class="primary">Connect</button>
+  <button id="disconnect" disabled>Disconnect</button>
+
+  <div class="status" id="status">idle</div>
+  <div class="log" id="log"></div>
+</main>
+
+<!-- Local esbuild bundle (~670 KB) — both packages deduped to a single
+     shared base class. CDN approach (esm.sh) hit constructor errors from
+     class duplication; bundling locally is the canonical fix. -->
+<script type="module">
+import { PipecatClient, RTVIEvent, WebSocketTransport } from "/static/pipecat-bundle.js";
+
+const $ = (id) => document.getElementById(id);
+const statusEl = $("status");
+const logEl = $("log");
+
+function setStatus(s) { statusEl.textContent = s; }
+function log(msg, cls) {
+  const div = document.createElement("div");
+  if (cls) div.className = cls;
+  div.textContent = `${new Date().toTimeString().slice(0, 8)} ${msg}`;
+  logEl.appendChild(div);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+const botAudio = document.createElement("audio");
+botAudio.autoplay = true;
+document.body.appendChild(botAudio);
+
+let client = null;
+
+// Echo suppression: mute the mic while the bot is playing audio.
+// WebSocket transport has no echo cancellation that survives the WS hop,
+// so the bot's TTS output gets picked up by the user's mic and Whisper
+// transcribes it as a new "user" turn. Use PipecatClient.enableMic()
+// which is the canonical client-js mic gate.
+function setMicEnabled(on) {
+  try {
+    client?.enableMic(on);
+    log(`mic ${on ? "on" : "muted (bot speaking)"}`);
+  } catch (e) {
+    log(`mic toggle failed: ${e.message}`, "err");
+  }
+}
+
+$("connect").onclick = async () => {
+  $("connect").disabled = true;
+  setStatus("initializing…");
+  try {
+    client = new PipecatClient({
+      transport: new WebSocketTransport(),
+      enableMic: true,
+      enableCam: false,
+      callbacks: {
+        onConnected: () => { setStatus("connected — say something"); $("disconnect").disabled = false; log("connected", "bot"); },
+        onDisconnected: () => { setStatus("disconnected"); $("connect").disabled = false; $("disconnect").disabled = true; log("disconnected"); },
+        onBotReady: () => { log("bot ready", "bot"); setupTracks(); },
+        onBotStartedSpeaking: () => setMicEnabled(false),
+        onBotStoppedSpeaking: () => setMicEnabled(true),
+        onUserTranscript: (d) => { if (d.final) log(`you: ${d.text}`, "user"); },
+        onBotTranscript: (d) => log(`bot: ${d.text}`, "bot"),
+        onMessageError: (e) => log(`message error: ${JSON.stringify(e)}`, "err"),
+        onError: (e) => log(`error: ${JSON.stringify(e)}`, "err"),
+      },
+    });
+    window.client = client;
+
+    client.on(RTVIEvent.TrackStarted, (track, p) => {
+      if (!p?.local && track.kind === "audio") {
+        botAudio.srcObject = new MediaStream([track]);
+      }
+    });
+
+    setStatus("requesting mic…");
+    await client.initDevices();
+    setStatus("connecting WebSocket…");
+    await client.startBotAndConnect({ endpoint: "/connect" });
+  } catch (err) {
+    log(`connect error: ${err.message}`, "err");
+    setStatus(`error: ${err.message}`);
+    $("connect").disabled = false;
+  }
+};
+
+$("disconnect").onclick = async () => {
+  if (client) {
+    try { await client.disconnect(); } catch {}
+    client = null;
+  }
+};
+
+function setupTracks() {
+  if (!client) return;
+  const tracks = client.tracks();
+  if (tracks.bot?.audio) {
+    botAudio.srcObject = new MediaStream([tracks.bot.audio]);
+  }
+}
+</script>
+</body>
+</html>

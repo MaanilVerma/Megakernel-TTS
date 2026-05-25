@@ -1,0 +1,32 @@
+__pycache__/
+*.pyc
+*.so
+*.o
+build/
+dist/
+*.egg-info/
+.venv/
+.env
+.env.local
+.pytest_cache/
+.ruff_cache/
+.claude/
+
+# Model weights & caches
+weights/
+hf_cache/
+*.safetensors
+*.bin
+*.pt
+
+# Bench outputs
+benchmarks/traces/*.nsys-rep
+benchmarks/traces/*.qdrep
+benchmarks/traces/*.csv
+
+# Demo media
+docs/demo.mp4
+docs/*.mov
+
+# JIT compile cache
+.torch_extensions/

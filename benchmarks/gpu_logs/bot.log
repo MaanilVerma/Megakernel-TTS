@@ -1,0 +1,2 @@
+2026-05-25 10:00:10.651 | INFO     | pipecat:<module>:14 - ᓚᘏᗢ Pipecat 1.2.1 (Python 3.12.3 (main, Nov  6 2025, 13:44:16) [GCC 13.3.0]) ᓚᘏᗢ
+2026-05-25 10:00:13.958 | DEBUG    | pipecat.transports.smallwebrtc.connection:<module>:67 - [SCTP] USERDATA_MAX_LENGTH set to 1100
